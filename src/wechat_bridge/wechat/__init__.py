@@ -1,0 +1,1 @@
+"""WeChat UI Automation コア."""

@@ -1,0 +1,55 @@
+# Byte-compiled / optimized
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+*.egg
+wheels/
+
+# Virtual environments
+.venv/
+venv/
+env/
+.env
+
+# uv
+# uv.lock はコミットする (pin のため)
+.uv-cache/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Tests / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+.pyright/
+
+# Logs
+logs/
+*.log
+
+# 本番設定 / 認証情報 (リポに入れない)
+config.toml
+*.secret.toml
+*.local.toml
+secrets/
+
+# WeChat UIA dump (実メッセージ本文を含む可能性があるため除外)
+inspect_dump/
+*.uia-dump.txt

@@ -1,0 +1,54 @@
+# wechat-bridge-daemon 設定ファイル例
+# このファイルを `config.toml` にコピーして使う。 config.toml は .gitignore 済み。
+
+[wechat]
+# WeChat のクライアント言語 (国際版前提: "ja" / "en" / "zh-CN" / "zh-TW")
+# locator の言語フォールバック選択に使う。
+ui_language = "ja"
+
+# WeChat メインウィンドウのタイトル (国際版は "WeChat" のまま)
+# 中国版 (微信) を使う場合は "微信" などに差し替える。
+window_title = "WeChat"
+
+# WeChat の実行ファイルパス (起動チェックに使用、 オプション)
+# 例: "C:\\Program Files\\Tencent\\WeChat\\WeChat.exe"
+executable_path = ""
+
+# UIA 操作のタイムアウト (秒)
+operation_timeout_sec = 10.0
+
+# チャット切り替え後にメッセージが描画されるまでの待機 (秒)
+chat_settle_sec = 0.6
+
+[locators]
+# Step 1.2 (inspect_tree.py) で得た selector をここに記録する。
+# 値は実機で確認するまでプレースホルダ。 デフォルトは src/wechat_bridge/wechat/locators.py 参照。
+#
+# 例:
+# chat_list_pane_title = "会話"
+# message_list_pane_title = "メッセージ"
+# input_edit_name = "メッセージを入力"
+# send_button_name = "送信(S)"
+
+[logging]
+# メッセージ本文をログ・標準出力に出さない (本番では必ず true)
+mask_message_body = true
+
+# ログレベル (DEBUG / INFO / WARNING / ERROR)
+level = "INFO"
+
+# ログファイル出力 (空文字なら stdout のみ)
+file = ""
+
+[safety]
+# 送信を絶対に許可するチャット名のホワイトリスト。
+# Phase 1 では「テスト用チャット名」だけを入れること。 取引先は入れない。
+send_whitelist = [
+    # "wechat-bridge テスト用",
+]
+
+# send コマンドが上記ホワイトリスト外の宛先に対して動かないようにする (true 強く推奨)
+enforce_send_whitelist = true
+
+# 1 分あたりの送信回数上限 (BAN リスク回避のための rate limit)
+send_per_minute = 6
