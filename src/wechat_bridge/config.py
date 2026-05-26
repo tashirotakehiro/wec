@@ -24,7 +24,7 @@ class LocatorOverrides(BaseModel):
     """`config.toml [locators]` で上書きされた selector 値。
 
     値が空文字なら locators.py のデフォルトを使う。
-    auto_id 系 (言語非依存) を優先して埋めること。 name 系は label フォールバック。
+    優先順位は auto_id > class_name > name (label) の順 (上ほど言語非依存)。
     """
 
     # label (name) フォールバック
@@ -34,12 +34,19 @@ class LocatorOverrides(BaseModel):
     send_button_name: str = ""
     search_edit_name: str = ""
 
-    # auto_id (言語非依存・推奨)
+    # auto_id (言語非依存)
     chat_list_auto_id: str = ""
     message_list_auto_id: str = ""
     input_edit_auto_id: str = ""
     send_button_auto_id: str = ""
     search_edit_auto_id: str = ""
+
+    # class_name (言語非依存・mmui::* 系を指定)
+    chat_list_class_name: str = ""
+    message_list_class_name: str = ""
+    input_edit_class_name: str = ""
+    send_button_class_name: str = ""
+    search_edit_class_name: str = ""
 
 
 class LoggingConfig(BaseModel):

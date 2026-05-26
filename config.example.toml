@@ -27,13 +27,19 @@ chat_settle_sec = 0.6
 
 [locators]
 # Step 1.2 (inspect_tree.py) で得た selector をここに記録する。
-# 値は実機で確認するまでプレースホルダ。 デフォルトは src/wechat_bridge/wechat/locators.py 参照。
+# 各要素について auto_id / class_name / name (label) のどれかを指定すると、
+# locators.py の既定候補の先頭に挿入される。 優先順位は auto_id > class_name > name。
+# 何も指定しなければ既定値 (WeChat 4.x 英語 UI で確認済み) が使われる。
 #
-# 例:
-# chat_list_pane_title = "会話"
-# message_list_pane_title = "メッセージ"
-# input_edit_name = "メッセージを入力"
-# send_button_name = "送信(S)"
+# 例 (WeChat 4.x 英語 UI で確認済みの値が既に default なので、 通常は不要):
+# chat_list_class_name = "mmui::ChatSessionList"
+# search_edit_class_name = "mmui::XValidatorTextEdit"
+# search_edit_name = "Search"
+#
+# ChatPage 配下 (要 dump 再確認):
+# message_list_class_name = "..."
+# input_edit_class_name = "..."
+# send_button_class_name = "..."
 
 [logging]
 # メッセージ本文をログ・標準出力に出さない (本番では必ず true)

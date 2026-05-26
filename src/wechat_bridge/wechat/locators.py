@@ -1,21 +1,21 @@
 """WeChat 4.x (mmui ベース) の UIA selector 定義.
 
-確認済みの事実:
-  - メインウィンドウ class は `mmui::MainWindow`、 タイトルは "WeChat"
-  - 子要素は Qt + 独自 mmui::* で構成され、 主要 view に `auto_id` が振られている
-    - 例: `MainView`, `MainView.main_tabbar`, `main_window_main_splitter_view`,
-          `main_window_sub_splitter_view`
-  - サブタブ (連絡先/モーメンツ等) の name はクライアント言語に追従する
-    - 中国語: 通讯录 / 收藏 / 朋友圈 / 视频号 / 搜一搜
-    - 英語版に切り替え済み (国際版に日本語 UI はない)
+実機 `scripts/inspect_tree.py --max-depth 14` (英語 UI) で確認済みの構造:
 
-selector の優先順位:
-  1. auto_id (言語非依存・最も堅い)
-  2. class + 構造的位置 (例: `MainView` 配下の N 番目の `XSplitterView`)
-  3. name (label) のフォールバック — 言語切替時に死ぬので最終手段
+    mmui::MainWindow                                  title="WeChat"
+    └── MainView (auto_id="MainView")
+        ├── MainView.main_tabbar (左サイドバー)
+        └── MainView.main_window_main_splitter_view
+            └── main_window_sub_splitter_view
+                ├── mmui::ChatMasterView              (会話一覧側 / 左)
+                │   ├── mmui::XSearchField
+                │   │   └── Edit name="Search"        (検索ボックス)
+                │   └── mmui::ChatSessionList         (会話一覧本体)
+                └── mmui::ChatDetailView              (チャット詳細側 / 右)
+                    └── mmui::ChatPage                (開いている会話 - 未選択時は空)
 
-実機 `scripts/inspect_tree.py --max-depth 14` の出力で各値を確定する。
-ここのデフォルトは「英語 UI に変更済み」前提で書いてある。
+メッセージ List / 入力欄 / 送信ボタンは `ChatPage` 配下にあるが、 チャットを開いた
+状態で再 dump しないと露出しないため、 現時点では値が確定していない。
 """
 
 from __future__ import annotations
@@ -24,124 +24,178 @@ from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True, slots=True)
-class WeChatLocators:
-    """UIA で要素を特定するための auto_id / name 候補.
+class ElementSelector:
+    """1 つの UIA 要素を見つけるための優先順位付き候補.
 
-    各フィールドは「優先する候補のタプル」。 先頭から順に試して見つかったものを採用する。
-    auto_id 系は言語非依存なので最も信頼できる。
+    `auto_id` → `class_name` → `name` の順で試す (上ほど言語非依存で堅い)。
+    `control_type` は同時に絞り込みに使う (None なら指定なし)。
     """
 
-    # --- メインウィンドウ -------------------------------------------------
+    auto_ids: tuple[str, ...] = ()
+    class_names: tuple[str, ...] = ()
+    names: tuple[str, ...] = ()
+    control_type: str | None = None
+
+    def with_overrides(
+        self,
+        *,
+        auto_id: str = "",
+        class_name: str = "",
+        name: str = "",
+    ) -> ElementSelector:
+        """空でない override 値を先頭に挿入した新しい selector を返す."""
+
+        def prepend(value: str, candidates: tuple[str, ...]) -> tuple[str, ...]:
+            if not value:
+                return candidates
+            return (value, *(c for c in candidates if c != value))
+
+        return ElementSelector(
+            auto_ids=prepend(auto_id, self.auto_ids),
+            class_names=prepend(class_name, self.class_names),
+            names=prepend(name, self.names),
+            control_type=self.control_type,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class WeChatLocators:
+    """WeChat の主要 UIA 要素の selector セット.
+
+    既定値は WeChat 4.x (国際版・英語 UI) で実機確認済み。
+    `merged()` で config からの override を適用できる。
+    """
+
     main_window_classes: tuple[str, ...] = (
         "mmui::MainWindow",  # WeChat 4.x
-        "WeChatMainWndForPC",  # WeChat 3.x (旧 Duilib 版、 念のため)
+        "WeChatMainWndForPC",  # WeChat 3.x (旧 Duilib 版)
     )
 
-    # --- 構造 (auto_id) -------------------------------------------------
-    main_view_auto_ids: tuple[str, ...] = ("MainView",)
-    main_splitter_auto_ids: tuple[str, ...] = (
-        "MainView.main_window_main_splitter_view",
-        "main_window_main_splitter_view",
+    main_view: ElementSelector = field(
+        default_factory=lambda: ElementSelector(auto_ids=("MainView",))
     )
-    sub_splitter_auto_ids: tuple[str, ...] = ("main_window_sub_splitter_view",)
-    main_tabbar_auto_ids: tuple[str, ...] = ("MainView.main_tabbar",)
-
-    # --- 左ペイン: 会話一覧 ------------------------------------------------
-    # auto_id を入れたいが、 splitter 配下の場所は inspect_tree で確認後に確定する。
-    chat_list_auto_ids: tuple[str, ...] = field(default_factory=tuple)
-    chat_list_name_candidates: tuple[str, ...] = (
-        # 英語
-        "Chats",
-        "Sessions",
-        # 中国語 (フォールバック)
-        "会话",
-        # 旧国際版が出していた可能性のあるラベル
-        "Conversations",
+    main_tabbar: ElementSelector = field(
+        default_factory=lambda: ElementSelector(
+            auto_ids=("MainView.main_tabbar",),
+            class_names=("mmui::MainTabBar",),
+            names=("Navigation",),
+            control_type="ToolBar",
+        )
+    )
+    sub_splitter: ElementSelector = field(
+        default_factory=lambda: ElementSelector(
+            auto_ids=("main_window_sub_splitter_view",),
+            class_names=("mmui::XSplitterView",),
+        )
     )
 
-    # --- 検索ボックス (左上) -----------------------------------------------
-    search_edit_auto_ids: tuple[str, ...] = field(default_factory=tuple)
-    search_edit_name_candidates: tuple[str, ...] = (
-        "Search",
-        "搜索",
+    # --- 左ペイン (会話一覧側) -------------------------------------------
+    chat_master_view: ElementSelector = field(
+        default_factory=lambda: ElementSelector(class_names=("mmui::ChatMasterView",))
+    )
+    chat_session_list: ElementSelector = field(
+        default_factory=lambda: ElementSelector(
+            class_names=("mmui::ChatSessionList",),
+            # UIA 上は Group control_type で報告される (List ではない)
+            control_type="Group",
+        )
+    )
+    search_edit: ElementSelector = field(
+        default_factory=lambda: ElementSelector(
+            class_names=("mmui::XValidatorTextEdit",),
+            names=("Search", "搜索"),
+            control_type="Edit",
+        )
     )
 
-    # --- 中央ペイン: メッセージ List ---------------------------------------
-    message_list_auto_ids: tuple[str, ...] = field(default_factory=tuple)
-    message_list_name_candidates: tuple[str, ...] = (
-        "Messages",
-        "Message",
-        "消息",
+    # --- 右ペイン (チャット詳細側) ---------------------------------------
+    chat_detail_view: ElementSelector = field(
+        default_factory=lambda: ElementSelector(class_names=("mmui::ChatDetailView",))
+    )
+    chat_page: ElementSelector = field(
+        default_factory=lambda: ElementSelector(class_names=("mmui::ChatPage",))
     )
 
-    # --- 入力欄 ------------------------------------------------------------
-    input_edit_auto_ids: tuple[str, ...] = field(default_factory=tuple)
-    input_edit_name_candidates: tuple[str, ...] = (
-        "Type a message",
-        "Enter a message",
-        "输入",
+    # --- ChatPage 配下 (チャットを開いた状態で再 dump して確定する) -----
+    # 以下は暫定。 selector が見つからなければ ElementNotFoundError になる。
+    message_list: ElementSelector = field(
+        default_factory=lambda: ElementSelector(
+            names=("Messages", "Message", "消息"),
+            # control_type は未確定。 ChatPage 配下に List が出る場合 "List"、
+            # mmui 独自 view なら "Group" のことが多い。
+        )
     )
-
-    # --- 送信ボタン --------------------------------------------------------
-    send_button_auto_ids: tuple[str, ...] = field(default_factory=tuple)
-    send_button_name_candidates: tuple[str, ...] = (
-        "Send(S)",
-        "Send",
-        "发送(S)",
-        "发送",
+    input_edit: ElementSelector = field(
+        default_factory=lambda: ElementSelector(
+            names=("Type a message", "Enter a message", "输入"),
+            control_type="Edit",
+        )
+    )
+    send_button: ElementSelector = field(
+        default_factory=lambda: ElementSelector(
+            names=("Send(S)", "Send", "发送(S)", "发送"),
+            control_type="Button",
+        )
     )
 
 
 def merged(
     *,
+    # name (label) override
     overrides_chat_list_pane_title: str = "",
     overrides_message_list_pane_title: str = "",
     overrides_input_edit_name: str = "",
     overrides_send_button_name: str = "",
     overrides_search_edit_name: str = "",
+    # auto_id override
     overrides_chat_list_auto_id: str = "",
     overrides_message_list_auto_id: str = "",
     overrides_input_edit_auto_id: str = "",
     overrides_send_button_auto_id: str = "",
     overrides_search_edit_auto_id: str = "",
+    # class_name override
+    overrides_chat_list_class_name: str = "",
+    overrides_message_list_class_name: str = "",
+    overrides_input_edit_class_name: str = "",
+    overrides_send_button_class_name: str = "",
+    overrides_search_edit_class_name: str = "",
 ) -> WeChatLocators:
     """config からの override を適用した locator セットを返す.
 
-    `_name` 系は label フォールバック候補の **先頭** に追加。
-    `_auto_id` 系は auto_id 候補の **先頭** に追加 (言語非依存なので強く優先される)。
-    どちらも空文字なら既定候補のまま。
+    空文字の override は無視され、 既定値がそのまま使われる。
     """
     base = WeChatLocators()
-
-    def prepend(value: str, candidates: tuple[str, ...]) -> tuple[str, ...]:
-        if not value:
-            return candidates
-        return (value, *(c for c in candidates if c != value))
-
     return WeChatLocators(
         main_window_classes=base.main_window_classes,
-        main_view_auto_ids=base.main_view_auto_ids,
-        main_splitter_auto_ids=base.main_splitter_auto_ids,
-        sub_splitter_auto_ids=base.sub_splitter_auto_ids,
-        main_tabbar_auto_ids=base.main_tabbar_auto_ids,
-        chat_list_auto_ids=prepend(overrides_chat_list_auto_id, base.chat_list_auto_ids),
-        chat_list_name_candidates=prepend(
-            overrides_chat_list_pane_title, base.chat_list_name_candidates
+        main_view=base.main_view,
+        main_tabbar=base.main_tabbar,
+        sub_splitter=base.sub_splitter,
+        chat_master_view=base.chat_master_view,
+        chat_session_list=base.chat_session_list.with_overrides(
+            auto_id=overrides_chat_list_auto_id,
+            class_name=overrides_chat_list_class_name,
+            name=overrides_chat_list_pane_title,
         ),
-        search_edit_auto_ids=prepend(overrides_search_edit_auto_id, base.search_edit_auto_ids),
-        search_edit_name_candidates=prepend(
-            overrides_search_edit_name, base.search_edit_name_candidates
+        search_edit=base.search_edit.with_overrides(
+            auto_id=overrides_search_edit_auto_id,
+            class_name=overrides_search_edit_class_name,
+            name=overrides_search_edit_name,
         ),
-        message_list_auto_ids=prepend(overrides_message_list_auto_id, base.message_list_auto_ids),
-        message_list_name_candidates=prepend(
-            overrides_message_list_pane_title, base.message_list_name_candidates
+        chat_detail_view=base.chat_detail_view,
+        chat_page=base.chat_page,
+        message_list=base.message_list.with_overrides(
+            auto_id=overrides_message_list_auto_id,
+            class_name=overrides_message_list_class_name,
+            name=overrides_message_list_pane_title,
         ),
-        input_edit_auto_ids=prepend(overrides_input_edit_auto_id, base.input_edit_auto_ids),
-        input_edit_name_candidates=prepend(
-            overrides_input_edit_name, base.input_edit_name_candidates
+        input_edit=base.input_edit.with_overrides(
+            auto_id=overrides_input_edit_auto_id,
+            class_name=overrides_input_edit_class_name,
+            name=overrides_input_edit_name,
         ),
-        send_button_auto_ids=prepend(overrides_send_button_auto_id, base.send_button_auto_ids),
-        send_button_name_candidates=prepend(
-            overrides_send_button_name, base.send_button_name_candidates
+        send_button=base.send_button.with_overrides(
+            auto_id=overrides_send_button_auto_id,
+            class_name=overrides_send_button_class_name,
+            name=overrides_send_button_name,
         ),
     )
