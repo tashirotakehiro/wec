@@ -112,19 +112,48 @@ class WeChatLocators:
     chat_detail_view: ElementSelector = field(
         default_factory=lambda: ElementSelector(class_names=("mmui::ChatDetailView",))
     )
-    chat_page: ElementSelector = field(
-        default_factory=lambda: ElementSelector(class_names=("mmui::ChatPage",))
-    )
-
-    # --- ChatPage 配下 (チャットを開いた状態で再 dump して確定する) -----
-    # 以下は暫定。 selector が見つからなければ ElementNotFoundError になる。
-    message_list: ElementSelector = field(
+    # ChatMessagePage = チャット選択時 / ChatPage = チャット未選択時 (プレースホルダ)
+    chat_message_page: ElementSelector = field(
         default_factory=lambda: ElementSelector(
-            names=("Messages", "Message", "消息"),
-            # control_type は未確定。 ChatPage 配下に List が出る場合 "List"、
-            # mmui 独自 view なら "Group" のことが多い。
+            auto_ids=("chat_message_page",),
+            class_names=("mmui::ChatMessagePage",),
         )
     )
+    chat_placeholder_page: ElementSelector = field(
+        default_factory=lambda: ElementSelector(class_names=("mmui::ChatPage",))
+    )
+    chat_title_bar: ElementSelector = field(
+        default_factory=lambda: ElementSelector(
+            class_names=(
+                "mmui::ChatTitleBarMasterView",
+                "mmui::ChatTitleBarChatRoomView",
+            )
+        )
+    )
+
+    # --- ChatMessagePage 配下 (実機 dump 済み) ---------------------------
+    message_view: ElementSelector = field(
+        default_factory=lambda: ElementSelector(class_names=("mmui::MessageView",))
+    )
+    input_view: ElementSelector = field(
+        default_factory=lambda: ElementSelector(class_names=("mmui::InputView",))
+    )
+    message_list: ElementSelector = field(
+        default_factory=lambda: ElementSelector(
+            auto_ids=("chat_message_list",),
+            class_names=("mmui::RecyclerListView",),
+            names=("Messages",),
+            control_type="List",
+        )
+    )
+    unread_bar: ElementSelector = field(
+        default_factory=lambda: ElementSelector(
+            class_names=("mmui::UnreadBarView",),
+            control_type="Button",
+        )
+    )
+
+    # --- InputView 配下 (depth=18 dump 待ち、 暫定) ----------------------
     input_edit: ElementSelector = field(
         default_factory=lambda: ElementSelector(
             names=("Type a message", "Enter a message", "输入"),
@@ -182,12 +211,17 @@ def merged(
             name=overrides_search_edit_name,
         ),
         chat_detail_view=base.chat_detail_view,
-        chat_page=base.chat_page,
+        chat_message_page=base.chat_message_page,
+        chat_placeholder_page=base.chat_placeholder_page,
+        chat_title_bar=base.chat_title_bar,
+        message_view=base.message_view,
+        input_view=base.input_view,
         message_list=base.message_list.with_overrides(
             auto_id=overrides_message_list_auto_id,
             class_name=overrides_message_list_class_name,
             name=overrides_message_list_pane_title,
         ),
+        unread_bar=base.unread_bar,
         input_edit=base.input_edit.with_overrides(
             auto_id=overrides_input_edit_auto_id,
             class_name=overrides_input_edit_class_name,

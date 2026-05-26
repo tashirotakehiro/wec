@@ -176,34 +176,70 @@ class WeChatClient:
     def chat_detail_view(self) -> Any:
         return self.find_descendant(self._loc().chat_detail_view, what="chat_detail_view")
 
-    def chat_page(self) -> Any:
-        return self.find_descendant(self._loc().chat_page, what="chat_page")
+    def chat_message_page(self) -> Any:
+        """現在開いているチャット (`ChatMessagePage`) を返す.
+
+        チャットが選択されていない場合は `ChatPage` (プレースホルダ) しかないため
+        `ElementNotFoundError`。 read/send の前提条件。
+        """
+        return self.find_descendant(self._loc().chat_message_page, what="chat_message_page")
+
+    def has_chat_open(self) -> bool:
+        """チャットが選択されているかを判定."""
+        try:
+            self.chat_message_page()
+            return True
+        except ElementNotFoundError:
+            return False
+
+    def chat_title_text(self) -> str | None:
+        """現在開いているチャットのタイトル (相手名/グループ名) を返す.
+
+        ChatTitleBarMasterView 配下のラベルを取る。 構造の詳細は depth>=14 で確認済み。
+        失敗時は None。
+        """
+        try:
+            bar = self.find_descendant(
+                self._loc().chat_title_bar,
+                root=self.chat_message_page(),
+                what="chat_title_bar",
+            )
+            text = (bar.window_text() or "").strip()
+            return text or None
+        except Exception as exc:
+            logger.debug("chat_title_text 取得失敗: {}", exc)
+            return None
 
     def chat_list_pane(self) -> Any:
-        # `ChatSessionList` は ChatMasterView 配下にあるが、 構造が浅いのでメインから探索しても可。
         return self.find_descendant(self._loc().chat_session_list, what="chat_session_list")
 
     def search_edit(self) -> Any:
         return self.find_descendant(self._loc().search_edit, what="search_edit")
 
     def message_list_pane(self) -> Any:
-        # メッセージリストは ChatPage 配下にしか存在しないため、 root を絞る。
         return self.find_descendant(
             self._loc().message_list,
-            root=self.chat_page(),
+            root=self.chat_message_page(),
             what="message_list",
+        )
+
+    def input_view(self) -> Any:
+        return self.find_descendant(
+            self._loc().input_view,
+            root=self.chat_message_page(),
+            what="input_view",
         )
 
     def input_edit(self) -> Any:
         return self.find_descendant(
             self._loc().input_edit,
-            root=self.chat_page(),
+            root=self.input_view(),
             what="input_edit",
         )
 
     def send_button(self) -> Any:
         return self.find_descendant(
             self._loc().send_button,
-            root=self.chat_page(),
+            root=self.input_view(),
             what="send_button",
         )
