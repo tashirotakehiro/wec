@@ -54,6 +54,40 @@ def test_unread_bar_default() -> None:
     assert loc.unread_bar.control_type == "Button"
 
 
+def test_input_edit_uses_auto_id_not_name() -> None:
+    """入力欄の name は動的 (チャット名 + プレースホルダ) なので auto_id 主軸."""
+    loc = merged()
+    assert "chat_input_field" in loc.input_edit.auto_ids
+    assert "mmui::ChatInputField" in loc.input_edit.class_names
+    assert loc.input_edit.names == ()
+    assert loc.input_edit.control_type == "Edit"
+
+
+def test_send_button_requires_class_and_name() -> None:
+    """送信ボタンは class が汎用なので name='Send' との AND 絞り込みが必要."""
+    loc = merged()
+    assert "mmui::XOutlineButton" in loc.send_button.class_names
+    assert "Send" in loc.send_button.names
+    assert loc.send_button.control_type == "Button"
+
+
+def test_session_table_default() -> None:
+    loc = merged()
+    assert "session_list" in loc.session_table.auto_ids
+    assert "mmui::XTableView" in loc.session_table.class_names
+    assert "Chats" in loc.session_table.names
+    assert loc.session_table.control_type == "List"
+    assert loc.session_cell_auto_id_prefix == "session_item_"
+    assert loc.session_cell_class_name == "mmui::ChatSessionCell"
+
+
+def test_message_item_class_names() -> None:
+    loc = merged()
+    assert loc.message_item_text_class == "mmui::ChatTextItemView"
+    assert loc.message_item_bubble_class == "mmui::ChatBubbleItemView"
+    assert loc.message_item_separator_class == "mmui::ChatItemView"
+
+
 def test_search_edit_default() -> None:
     loc = merged()
     assert loc.search_edit.control_type == "Edit"

@@ -75,12 +75,13 @@ def send_text(
     多重安全装置:
       - `safety.send_whitelist` に含まれない宛先は拒否
       - `safety.send_per_minute` を超える頻度は拒否
+      - 開いたチャットのタイトルが `chat_name` と一致しない場合は中止
 
     動作:
-      1. チャットを開く
-      2. 入力欄にフォーカス
-      3. テキストを入力 (改行は `Shift+Enter` で送る — Enter は送信)
-      4. Enter で送信
+      1. チャットを開く (session_item_<name> 直クリック → 検索フォールバック)
+      2. 開いたチャットのタイトルを取得して、 指定と一致するか確認
+      3. 入力欄にテキストを入力 (改行は Shift+Enter、 Enter は送信になるため使わない)
+      4. 送信ボタン (XOutlineButton name='Send') をクリックして送信
     """
     safety = client.config.safety
     _check_whitelist(chat_name, safety)
@@ -91,6 +92,13 @@ def send_text(
 
     open_chat(client, chat_name)
 
+    # 宛先の最終確認: 開いたチャットのタイトルが指示と一致するか
+    opened = client.chat_title_text()
+    if opened is not None and chat_name not in opened:
+        raise SendBlockedError(
+            f"開いたチャット '{opened}' と指示 '{chat_name}' が一致しません。 送信を中止しました。"
+        )
+
     edit = client.input_edit()
     edit.click_input()
     time.sleep(constants.INPUT_SETTLE_SEC)
@@ -100,16 +108,16 @@ def send_text(
     edit.type_keys("{DELETE}")
     time.sleep(constants.INPUT_SETTLE_SEC)
 
-    # 改行を含むテキストを安全に入力する.
-    # type_keys は記号を特殊解釈するため、 set_edit_text を優先しつつフォールバック。
+    lines = text.split("\n")
     try:
-        # set_edit_text は WeChat 側で「貼り付け」扱いとして処理される場合がある。
-        # 改行があれば手動で Shift+Enter を挟むため、 ここでは行ごとに処理する。
-        lines = text.split("\n")
         for i, line in enumerate(lines):
             if line:
+                # set_edit_text を優先、 失敗時は 1 文字ずつタイプ
                 try:
-                    edit.set_edit_text(line) if i == 0 else _type_literal(edit, line)
+                    if i == 0:
+                        edit.set_edit_text(line)
+                    else:
+                        _type_literal(edit, line)
                 except Exception:
                     _type_literal(edit, line)
             if i < len(lines) - 1:
@@ -121,8 +129,10 @@ def send_text(
         raise
 
     time.sleep(constants.INPUT_SETTLE_SEC)
-    # Enter 送信 (送信ボタンクリックでも良いが Enter の方が確実)
-    edit.type_keys("{ENTER}")
+
+    # 送信ボタンクリック (確認済み: class='mmui::XOutlineButton', name='Send', InputView 配下)
+    button = client.send_button()
+    button.click_input()
     logger.info("送信完了: chat={}", chat_name)
 
 

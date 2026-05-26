@@ -9,35 +9,46 @@ from loguru import logger
 
 from wechat_bridge import constants
 from wechat_bridge.wechat.client import WeChatClient
-from wechat_bridge.wechat.errors import ChatNotFoundError
+from wechat_bridge.wechat.errors import ChatNotFoundError, ElementNotFoundError
 from wechat_bridge.wechat.models import Message, MessageDirection
 
 
 def open_chat(client: WeChatClient, chat_name: str) -> None:
     """左ペインから指定チャットを開く.
 
-    1. 検索ボックスに `chat_name` を入力
-    2. 候補が出るのを待ち、 Enter で開く
+    優先順位:
+      1. `session_item_<chat_name>` の auto_id で直接見つけてクリック (高速・確実)
+      2. 1 が失敗 (= 左ペインに表示されていない) なら検索ボックス経由でフォールバック
 
-    検索が見つからない場合は `ChatNotFoundError`.
+    どちらも失敗すれば `ChatNotFoundError`。
     """
     client.ensure_foreground()
     logger.info("チャットを開きます: {}", chat_name)
+
+    cell = client.find_session_cell(chat_name)
+    if cell is not None:
+        logger.debug("session_item_{} を直接クリック", chat_name)
+        cell.click_input()
+        time.sleep(client.config.wechat.chat_settle_sec)
+        return
+
+    logger.debug("左ペインに見つからないため検索経由でフォールバック: {}", chat_name)
+    _open_via_search(client, chat_name)
+
+
+def _open_via_search(client: WeChatClient, chat_name: str) -> None:
+    """検索ボックスにチャット名を入力し、 Enter で最上位候補を開く."""
     try:
         search = client.search_edit()
-    except Exception as exc:
+    except ElementNotFoundError as exc:
         raise ChatNotFoundError(f"検索ボックスが見つからず '{chat_name}' を開けません") from exc
 
-    # クリア → 入力 → Enter
     try:
         search.click_input()
         time.sleep(constants.INPUT_SETTLE_SEC)
-        # 既存テキストをクリア
         search.type_keys("^a", with_spaces=True)
         search.type_keys("{DELETE}")
         time.sleep(constants.INPUT_SETTLE_SEC)
-        # `with_spaces=True` でスペースもそのまま送る。
-        # set_edit_text の方が日本語/中国語入力で安定する場合がある。
         try:
             search.set_edit_text(chat_name)
         except Exception:
@@ -47,19 +58,55 @@ def open_chat(client: WeChatClient, chat_name: str) -> None:
     except Exception as exc:
         raise ChatNotFoundError(f"検索操作中に失敗しました (chat='{chat_name}')") from exc
 
-    # チャット切り替え後、 中央ペインが描画されるのを待つ
     time.sleep(client.config.wechat.chat_settle_sec)
+    if not client.has_chat_open():
+        raise ChatNotFoundError(
+            f"検索後もチャットが開けませんでした: '{chat_name}'。 候補が存在しないか、 "
+            f"複数候補のうち想定外のものが選択された可能性があります。"
+        )
 
 
-def _classify_direction(_raw_text: str, _element: Any) -> MessageDirection:
-    """UIA 情報からメッセージ方向を推定する.
+def _classify_direction(item_rect: Any, list_rect: Any) -> MessageDirection:
+    """ListItem の rect と List の rect から送受信方向を推定する.
 
-    WeChat の中央ペインでは、 自分のメッセージは右寄せ、 相手は左寄せ。
-    UIA の bounding rect 中央座標と親 List 中央の比較で判定する想定。
-    実機での検証が必要なため、 まずは "unknown" を返すスタブ。
+    WeChat 4.x では bubble の位置情報が ListItem 配下の Group rect まで降りないと
+    確定できないため、 Phase 1 では rect の左右比較ベースで簡易判定する。
+    確度が低い場合は `unknown` を返す。
     """
-    # TODO(phase1): 実機で element.rectangle() の x 座標と親 List の x 中心位置を比較して判定する
-    return "unknown"
+    try:
+        item_left = item_rect.left
+        item_right = item_rect.right
+        list_left = list_rect.left
+        list_right = list_rect.right
+        list_center = (list_left + list_right) / 2
+        # WeChat 4.x の ListItem は List 幅いっぱい (両端まで) のため、
+        # rect だけでは direction が分からない。 確定情報が無いので unknown を返す。
+        # bubble 子要素の中心座標で判定するロジックは後続改善で入れる。
+        # ヒント: item_left == list_left and item_right == list_right なら判定不能
+        if item_left == list_left and item_right == list_right:
+            return "unknown"
+        if (item_left + item_right) / 2 > list_center:
+            return "outgoing"
+        return "incoming"
+    except Exception:
+        return "unknown"
+
+
+def _extract_text_message(elem: Any) -> str:
+    """ChatTextItemView の本文を取り出す.
+
+    name 属性に本文がそのまま入っている (実機 dump で確認済み)。
+    """
+    return (elem.window_text() or "").strip()
+
+
+def _extract_bubble_message(elem: Any) -> str:
+    """ChatBubbleItemView (添付付き) の name を整形.
+
+    name の形式例: 'File\\n<filename>\\n<from>' のように \\n 区切り。
+    Phase 1 ではそのまま返す (本文 + 添付名の連結)。
+    """
+    return (elem.window_text() or "").strip()
 
 
 def read_messages(
@@ -70,46 +117,77 @@ def read_messages(
     """指定チャットの直近 N 件メッセージを取得する.
 
     返り値は時系列 (古い順) で最大 `limit` 件。
+    タイムスタンプ区切り (ChatItemView) は本体メッセージではないため除外し、
+    後続メッセージの推定タイムスタンプとして注入する。
     """
     if limit <= 0:
         return []
     limit = min(limit, constants.READ_LIMIT_MAX)
 
     open_chat(client, chat_name)
+    if not client.has_chat_open():
+        raise ChatNotFoundError(f"チャット '{chat_name}' が開けませんでした")
+
     panel = client.message_list_pane()
+    list_rect = None
+    try:
+        list_rect = panel.rectangle()
+    except Exception as exc:
+        logger.debug("message_list の rect 取得失敗: {}", exc)
 
-    # message panel の直下の子 (= 1 メッセージごとの ListItem) を列挙する。
-    # WeChat は遅延ロードするため、 limit より多く取れない場合がある。
     children = panel.children()
-    logger.debug("メッセージ要素数: {}", len(children))
+    logger.debug("message_list children = {}", len(children))
 
-    # 末尾 (= 新しい) から limit 件取り、 古い順に並べ替えて返す
-    target = children[-limit:] if len(children) > limit else children
+    loc = client._loc()  # type: ignore[reportPrivateUsage]
+    text_class = loc.message_item_text_class
+    bubble_class = loc.message_item_bubble_class
+    separator_class = loc.message_item_separator_class
 
-    messages: list[Message] = []
-    for idx, elem in enumerate(target):
-        raw = ""
+    # 古い順に走査して timestamp anchor を引き継ぐ
+    parsed: list[Message] = []
+    pending_timestamp: str | None = None
+    for idx, elem in enumerate(children):
         try:
-            raw = elem.window_text() or ""
+            info = elem.element_info
         except Exception as exc:
-            logger.warning("メッセージ要素のテキスト取得に失敗 (idx={}): {}", idx, exc)
+            logger.warning("element_info 取得失敗 (idx={}): {}", idx, exc)
             continue
-        if not raw.strip():
+        cls = info.class_name
+
+        if cls == separator_class:
+            # タイムスタンプ区切り → 次のメッセージのアンカーとして保持
+            pending_timestamp = (elem.window_text() or "").strip() or None
             continue
-        direction = _classify_direction(raw, elem)
-        # TODO(phase1): 送信者名 / タイムスタンプの抽出
-        #   - WeChat の各メッセージ要素は ListItem 配下に
-        #     [送信者名 TextBlock, 本文 TextBlock, ...] という構造を取ることが多い。
-        #     inspect_tree.py の出力を見て descendants() でラベルを取り分ける。
-        messages.append(
+
+        if cls == text_class:
+            body = _extract_text_message(elem)
+        elif cls == bubble_class:
+            body = _extract_bubble_message(elem)
+        else:
+            # 想定外の class はスキップ (将来追加されるカスタムビュー対応のため落とさない)
+            logger.debug("未知の ListItem class をスキップ: {}", cls)
+            continue
+
+        if not body:
+            continue
+
+        direction: MessageDirection = "unknown"
+        if list_rect is not None:
+            try:
+                direction = _classify_direction(elem.rectangle(), list_rect)
+            except Exception:
+                direction = "unknown"
+
+        parsed.append(
             Message(
                 chat_name=chat_name,
                 sender=None,
-                body=raw,
+                body=body,
                 direction=direction,
                 timestamp=None,
-                raw_text=raw,
-                element_key=f"{chat_name}#{idx}",
+                raw_text=body,
+                element_key=f"{chat_name}#{idx}:{pending_timestamp or ''}",
             )
         )
-    return messages
+
+    return parsed[-limit:] if len(parsed) > limit else parsed

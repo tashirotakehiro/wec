@@ -238,8 +238,56 @@ class WeChatClient:
         )
 
     def send_button(self) -> Any:
+        """送信ボタンを取得.
+
+        XOutlineButton は汎用 class のため class_name と name='Send' の AND で絞る。
+        InputView をルートにすることで、 ツールバー側の他ボタンと衝突しない。
+        """
+        sel = self._loc().send_button
+        root = self.input_view()
+        timeout = self.config.wechat.operation_timeout_sec
+        last_exc: Exception | None = None
+        for class_name in sel.class_names or ("",):
+            for name in sel.names:
+                try:
+                    kwargs: dict[str, Any] = {"control_type": sel.control_type, "title": name}
+                    if class_name:
+                        kwargs["class_name"] = class_name
+                    elem = root.child_window(**kwargs)
+                    if elem.exists(timeout=timeout):
+                        return elem.wrapper_object()
+                except Exception as exc:
+                    last_exc = exc
+                    continue
+        raise ElementNotFoundError(
+            f"send_button が見つかりません (class={sel.class_names}, names={sel.names})"
+        ) from last_exc
+
+    def session_table(self) -> Any:
+        """左ペインの会話一覧 (実 List = mmui::XTableView) を返す."""
         return self.find_descendant(
-            self._loc().send_button,
-            root=self.input_view(),
-            what="send_button",
+            self._loc().session_table,
+            root=self.chat_master_view(),
+            what="session_table",
         )
+
+    def find_session_cell(self, chat_name: str) -> Any | None:
+        """指定チャット名の会話セルを左ペインから直接探す.
+
+        WeChat 4.x では各 ChatSessionCell に auto_id="session_item_<チャット名>" が
+        振られているため、 検索ボックス経由より遥かに高速・確実。
+        左ペインに表示 (スクロールが既に合っている) されているチャットでのみ成功する。
+        """
+        loc = self._loc()
+        timeout = self.config.wechat.operation_timeout_sec
+        target_auto_id = f"{loc.session_cell_auto_id_prefix}{chat_name}"
+        try:
+            elem = self.main_window.child_window(
+                auto_id=target_auto_id,
+                control_type="ListItem",
+            )
+            if elem.exists(timeout=timeout):
+                return elem.wrapper_object()
+        except Exception as exc:
+            logger.debug("session cell auto_id={!r} で検索失敗: {}", target_auto_id, exc)
+        return None

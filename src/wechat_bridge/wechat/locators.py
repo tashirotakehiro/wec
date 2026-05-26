@@ -153,17 +153,49 @@ class WeChatLocators:
         )
     )
 
-    # --- InputView 配下 (depth=18 dump 待ち、 暫定) ----------------------
+    # --- 会話一覧 (実 List) -----------------------------------------------
+    # ChatSessionList (Group) 配下の実 List。 各セルは auto_id=session_item_<name> で
+    # ダイレクトに掴めるため、 検索より優先する。
+    session_table: ElementSelector = field(
+        default_factory=lambda: ElementSelector(
+            auto_ids=("session_list",),
+            class_names=("mmui::XTableView",),
+            names=("Chats",),
+            control_type="List",
+        )
+    )
+    session_cell_class_name: str = "mmui::ChatSessionCell"
+    session_cell_auto_id_prefix: str = "session_item_"
+
+    # --- メッセージ ListItem 種別 ----------------------------------------
+    # ChatTextItemView: テキスト / ChatBubbleItemView: 添付 (File, 画像, etc) /
+    # ChatItemView: タイムスタンプ区切り (本体メッセージではない)
+    message_item_text_class: str = "mmui::ChatTextItemView"
+    message_item_bubble_class: str = "mmui::ChatBubbleItemView"
+    message_item_separator_class: str = "mmui::ChatItemView"
+
+    # --- InputView 配下 (depth=18 dump で確定) ---------------------------
     input_edit: ElementSelector = field(
         default_factory=lambda: ElementSelector(
-            names=("Type a message", "Enter a message", "输入"),
+            auto_ids=("chat_input_field",),
+            class_names=("mmui::ChatInputField",),
+            # name はチャット名 + プレースホルダの連結なので使わない
             control_type="Edit",
         )
     )
+    # 送信ボタン: class XOutlineButton は汎用なので、 必ず name='Send' との AND で絞る。
     send_button: ElementSelector = field(
         default_factory=lambda: ElementSelector(
-            names=("Send(S)", "Send", "发送(S)", "发送"),
+            class_names=("mmui::XOutlineButton",),
+            names=("Send", "发送", "送信"),
             control_type="Button",
+        )
+    )
+    # 送信ボタン親 (ツールバー)。 InputView 内で絞り込みに使う。
+    input_toolbar: ElementSelector = field(
+        default_factory=lambda: ElementSelector(
+            auto_ids=("tool_bar_accessible",),
+            control_type="ToolBar",
         )
     )
 
@@ -222,6 +254,12 @@ def merged(
             name=overrides_message_list_pane_title,
         ),
         unread_bar=base.unread_bar,
+        session_table=base.session_table,
+        session_cell_class_name=base.session_cell_class_name,
+        session_cell_auto_id_prefix=base.session_cell_auto_id_prefix,
+        message_item_text_class=base.message_item_text_class,
+        message_item_bubble_class=base.message_item_bubble_class,
+        message_item_separator_class=base.message_item_separator_class,
         input_edit=base.input_edit.with_overrides(
             auto_id=overrides_input_edit_auto_id,
             class_name=overrides_input_edit_class_name,
@@ -232,4 +270,5 @@ def merged(
             class_name=overrides_send_button_class_name,
             name=overrides_send_button_name,
         ),
+        input_toolbar=base.input_toolbar,
     )
