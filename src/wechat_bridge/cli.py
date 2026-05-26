@@ -25,6 +25,11 @@ def _build_parser() -> argparse.ArgumentParser:
         default=Path("config.toml"),
         help="設定ファイルのパス (デフォルト: ./config.toml)",
     )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="ログレベルを DEBUG に上げる (UIA 探索の試行を可視化)",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("ping", help="WeChat ウィンドウへの接続確認")
@@ -78,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config if args.config.exists() else None)
+    if args.debug:
+        cfg.logging.level = "DEBUG"
     setup_logging(cfg.logging)
     client = WeChatClient(config=cfg)
 

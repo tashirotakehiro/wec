@@ -91,7 +91,10 @@ class WeChatLocators:
 
     # --- 左ペイン (会話一覧側) -------------------------------------------
     chat_master_view: ElementSelector = field(
-        default_factory=lambda: ElementSelector(class_names=("mmui::ChatMasterView",))
+        default_factory=lambda: ElementSelector(
+            class_names=("mmui::ChatMasterView",),
+            control_type="Group",
+        )
     )
     chat_session_list: ElementSelector = field(
         default_factory=lambda: ElementSelector(

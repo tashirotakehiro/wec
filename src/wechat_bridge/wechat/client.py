@@ -127,13 +127,15 @@ class WeChatClient:
     ) -> Any:
         """auto_id → class_name → name の順で要素を探す.
 
-        `root` を指定すれば、 そのサブツリーだけを対象にする (None ならメインウィンドウ全体)。
+        まず pywinauto の `child_window(...)` を試し、 見つからなければ
+        `descendants()` を歩いて `element_info` を直接比較する (mmui の独自 class や
+        深い階層で child_window が拾えないケースのフォールバック)。
         """
         base = root if root is not None else self.main_window
         timeout = self.config.wechat.operation_timeout_sec
         ct = selector.control_type
 
-        def _try(**kwargs: Any) -> Any | None:
+        def _via_child_window(**kwargs: Any) -> Any | None:
             try:
                 if ct is not None:
                     elem = base.child_window(control_type=ct, **kwargs)
@@ -142,24 +144,65 @@ class WeChatClient:
                 if elem.exists(timeout=timeout):
                     return elem.wrapper_object()
             except Exception as exc:
-                logger.debug("find failed (kwargs={}): {}", kwargs, exc)
+                logger.debug("child_window failed (kwargs={}): {}", kwargs, exc)
             return None
 
         for auto_id in selector.auto_ids:
-            if (elem := _try(auto_id=auto_id)) is not None:
+            if (elem := _via_child_window(auto_id=auto_id)) is not None:
                 return elem
         for class_name in selector.class_names:
-            if (elem := _try(class_name=class_name)) is not None:
+            if (elem := _via_child_window(class_name=class_name)) is not None:
                 return elem
         for name in selector.names:
-            if (elem := _try(title=name)) is not None:
+            if (elem := _via_child_window(title=name)) is not None:
                 return elem
+
+        # ----- フォールバック: descendants を直接走査 -----
+        logger.debug("{} を descendants 走査でフォールバック検索", what)
+        try:
+            elem = self._scan_descendants(base, selector)
+        except Exception as exc:
+            logger.debug("descendants 走査中に例外: {}", exc)
+            elem = None
+        if elem is not None:
+            return elem
 
         raise ElementNotFoundError(
             f"{what} が見つかりません "
             f"(auto_ids={selector.auto_ids}, class_names={selector.class_names}, "
             f"names={selector.names}, control_type={ct})"
         )
+
+    @staticmethod
+    def _scan_descendants(base: Any, selector: locators.ElementSelector) -> Any | None:
+        """`descendants()` を歩いて element_info を直接比較するフォールバック.
+
+        重いので最初の child_window 試行が失敗した時のみ呼ぶ。
+        control_type 名は UIA の friendly name と比較する。
+        """
+        ct = selector.control_type
+        auto_ids = set(selector.auto_ids)
+        class_names = set(selector.class_names)
+        names = set(selector.names)
+
+        try:
+            iterator = base.descendants()
+        except Exception:
+            return None
+        for d in iterator:
+            try:
+                info = d.element_info
+                if ct is not None and info.control_type != ct:
+                    continue
+                if auto_ids and info.automation_id in auto_ids:
+                    return d
+                if class_names and info.class_name in class_names:
+                    return d
+                if names and (info.name or "") in names:
+                    return d
+            except Exception:
+                continue
+        return None
 
     # --- 共通 selector ------------------------------------------------------
 
@@ -211,10 +254,24 @@ class WeChatClient:
             return None
 
     def chat_list_pane(self) -> Any:
-        return self.find_descendant(self._loc().chat_session_list, what="chat_session_list")
+        # ChatMasterView をルートにして descendants 走査時の範囲を狭める。
+        try:
+            root = self.chat_master_view()
+        except ElementNotFoundError:
+            root = None
+        return self.find_descendant(
+            self._loc().chat_session_list,
+            root=root,
+            what="chat_session_list",
+        )
 
     def search_edit(self) -> Any:
-        return self.find_descendant(self._loc().search_edit, what="search_edit")
+        # 検索ボックスは左ペイン (ChatMasterView) 配下にあるので root を絞る。
+        try:
+            root = self.chat_master_view()
+        except ElementNotFoundError:
+            root = None
+        return self.find_descendant(self._loc().search_edit, root=root, what="search_edit")
 
     def message_list_pane(self) -> Any:
         return self.find_descendant(
@@ -275,12 +332,14 @@ class WeChatClient:
         """指定チャット名の会話セルを左ペインから直接探す.
 
         WeChat 4.x では各 ChatSessionCell に auto_id="session_item_<チャット名>" が
-        振られているため、 検索ボックス経由より遥かに高速・確実。
-        左ペインに表示 (スクロールが既に合っている) されているチャットでのみ成功する。
+        振られている。 まず pywinauto の child_window で探し、 ダメなら descendants
+        走査でフォールバック。 左ペインに表示されているチャットでのみ成功する。
         """
         loc = self._loc()
         timeout = self.config.wechat.operation_timeout_sec
         target_auto_id = f"{loc.session_cell_auto_id_prefix}{chat_name}"
+
+        # 1) child_window で試す
         try:
             elem = self.main_window.child_window(
                 auto_id=target_auto_id,
@@ -290,4 +349,22 @@ class WeChatClient:
                 return elem.wrapper_object()
         except Exception as exc:
             logger.debug("session cell auto_id={!r} で検索失敗: {}", target_auto_id, exc)
+
+        # 2) descendants 走査でフォールバック (左ペインに範囲を絞って高速化)
+        try:
+            root = self.chat_master_view()
+        except Exception as exc:
+            logger.debug("chat_master_view が取れずフルツリー走査にフォールバック: {}", exc)
+            root = self.main_window
+        try:
+            for d in root.descendants():
+                try:
+                    info = d.element_info
+                    if info.automation_id == target_auto_id:
+                        logger.debug("session cell を descendants で発見: {}", target_auto_id)
+                        return d
+                except Exception:
+                    continue
+        except Exception as exc:
+            logger.debug("descendants 走査失敗: {}", exc)
         return None
