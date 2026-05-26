@@ -10,6 +10,7 @@ from wechat_bridge.config import load_config
 def test_load_default_when_path_missing(tmp_path: Path) -> None:
     cfg = load_config(tmp_path / "does-not-exist.toml")
     assert cfg.wechat.window_title == "WeChat"
+    assert cfg.wechat.window_class == "mmui::MainWindow"
     assert cfg.logging.mask_message_body is True
     assert cfg.safety.enforce_send_whitelist is True
 
@@ -19,7 +20,8 @@ def test_load_real_example(tmp_path: Path) -> None:
     dst = tmp_path / "config.toml"
     dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
     cfg = load_config(dst)
-    assert cfg.wechat.ui_language == "ja"
+    assert cfg.wechat.ui_language == "en"
+    assert cfg.wechat.window_class == "mmui::MainWindow"
     assert cfg.safety.enforce_send_whitelist is True
     assert cfg.safety.send_per_minute >= 1
 

@@ -2,13 +2,18 @@
 # このファイルを `config.toml` にコピーして使う。 config.toml は .gitignore 済み。
 
 [wechat]
-# WeChat のクライアント言語 (国際版前提: "ja" / "en" / "zh-CN" / "zh-TW")
+# WeChat のクライアント言語 (国際版前提: "en" / "zh-CN" / "zh-TW")
+# 国際版に日本語 UI は提供されていないため "ja" は使えない。 既定は英語。
 # locator の言語フォールバック選択に使う。
-ui_language = "ja"
+ui_language = "en"
 
-# WeChat メインウィンドウのタイトル (国際版は "WeChat" のまま)
+# WeChat メインウィンドウのタイトル (国際版 4.x は "WeChat" のまま)
 # 中国版 (微信) を使う場合は "微信" などに差し替える。
 window_title = "WeChat"
+
+# メインウィンドウの class 名 (起動時の sanity check + タイトル検索失敗時のフォールバック)
+# WeChat 4.x: "mmui::MainWindow" / WeChat 3.x: "WeChatMainWndForPC"
+window_class = "mmui::MainWindow"
 
 # WeChat の実行ファイルパス (起動チェックに使用、 オプション)
 # 例: "C:\\Program Files\\Tencent\\WeChat\\WeChat.exe"

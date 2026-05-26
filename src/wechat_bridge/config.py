@@ -12,8 +12,9 @@ from wechat_bridge import constants
 
 
 class WeChatConfig(BaseModel):
-    ui_language: str = "ja"
+    ui_language: str = "en"
     window_title: str = "WeChat"
+    window_class: str = "mmui::MainWindow"
     executable_path: str = ""
     operation_timeout_sec: float = constants.DEFAULT_OPERATION_TIMEOUT_SEC
     chat_settle_sec: float = constants.CHAT_SETTLE_SEC
@@ -23,13 +24,22 @@ class LocatorOverrides(BaseModel):
     """`config.toml [locators]` で上書きされた selector 値。
 
     値が空文字なら locators.py のデフォルトを使う。
+    auto_id 系 (言語非依存) を優先して埋めること。 name 系は label フォールバック。
     """
 
+    # label (name) フォールバック
     chat_list_pane_title: str = ""
     message_list_pane_title: str = ""
     input_edit_name: str = ""
     send_button_name: str = ""
     search_edit_name: str = ""
+
+    # auto_id (言語非依存・推奨)
+    chat_list_auto_id: str = ""
+    message_list_auto_id: str = ""
+    input_edit_auto_id: str = ""
+    send_button_auto_id: str = ""
+    search_edit_auto_id: str = ""
 
 
 class LoggingConfig(BaseModel):

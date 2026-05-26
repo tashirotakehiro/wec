@@ -46,7 +46,17 @@ def dump_element(elem, depth: int, max_depth: int, lines: list[str]) -> None:
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--title", default="WeChat", help="WeChat メインウィンドウのタイトル")
-    p.add_argument("--max-depth", type=int, default=6, help="ツリーの最大深さ")
+    p.add_argument(
+        "--class-name",
+        default="mmui::MainWindow",
+        help="title で見つからなかった時のフォールバック class 名",
+    )
+    p.add_argument(
+        "--max-depth",
+        type=int,
+        default=14,
+        help="ツリーの最大深さ (深いほど中身が見えるが、 個人情報も載りやすい)",
+    )
     p.add_argument(
         "--out",
         type=Path,
@@ -56,8 +66,13 @@ def main() -> int:
     args = p.parse_args()
 
     Application, _ = import_pywinauto()
-    app = Application(backend="uia").connect(title=args.title, timeout=10)
-    main_window = app.window(title=args.title).wrapper_object()
+    try:
+        app = Application(backend="uia").connect(title=args.title, timeout=10)
+        main_window = app.window(title=args.title).wrapper_object()
+    except Exception as exc:
+        print(f"title='{args.title}' で接続失敗 ({exc}), class='{args.class_name}' でリトライ")
+        app = Application(backend="uia").connect(class_name=args.class_name, timeout=10)
+        main_window = app.window(class_name=args.class_name).wrapper_object()
 
     lines: list[str] = []
     lines.append(f"# UIA tree of '{args.title}' (max_depth={args.max_depth})")
